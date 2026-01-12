@@ -1,0 +1,5 @@
+{
+  "name": "EduStream AI Player",
+  "description": "An intelligent local video player for education with frame-aware AI chat, note-taking, and productivity tools.",
+  "requestFramePermissions": []
+}
