@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Upload, Sidebar as SidebarIcon, Github } from 'lucide-react';
+import { Upload, Sidebar as SidebarIcon, Github, Settings } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import VideoControls from './components/VideoControls';
+import SettingsModal from './components/SettingsModal';
 import { ChatMessage, Todo, SidebarTab, CalendarEvent } from './types';
 import { generateId, formatTime } from './utils';
 import { askAboutVideoFrame } from './services/geminiService';
@@ -22,6 +23,10 @@ const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<SidebarTab>('chat');
   const [showControls, setShowControls] = useState(true);
 
+  // API Key Management
+  const [apiKey, setApiKey] = useState<string>('');
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+
   // App Data State
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([{
     id: 'intro',
@@ -41,6 +46,21 @@ const App: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsTimeoutRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // --- Initialization ---
+  useEffect(() => {
+    const storedKey = localStorage.getItem('gemini_api_key');
+    if (storedKey) {
+      setApiKey(storedKey);
+    } else {
+      setIsSettingsOpen(true);
+    }
+  }, []);
+
+  const handleSaveApiKey = (key: string) => {
+    setApiKey(key);
+    localStorage.setItem('gemini_api_key', key);
+  };
 
   // --- Handlers ---
 
@@ -153,13 +173,17 @@ const App: React.FC = () => {
           toggleFullscreen();
           break;
         case 'Escape':
-           if (isSidebarOpen) setIsSidebarOpen(false);
+           if (isSettingsOpen) {
+             setIsSettingsOpen(false);
+           } else if (isSidebarOpen) {
+             setIsSidebarOpen(false);
+           }
            break;
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [togglePlayPause, isSidebarOpen, duration]);
+  }, [togglePlayPause, isSidebarOpen, isSettingsOpen, duration]);
 
   // Auto-hide controls
   const handleMouseMove = () => {
@@ -177,13 +201,18 @@ const App: React.FC = () => {
     if (!videoRef.current) return null;
     try {
       const canvas = document.createElement('canvas');
-      canvas.width = videoRef.current.videoWidth / 2; // Reduce resolution for speed/token efficiency
-      canvas.height = videoRef.current.videoHeight / 2;
+      // Use video dimensions directly to preserve aspect ratio
+      // Scaling down by 2 for performance is fine, but maintain ratio
+      const scaleFactor = 0.5;
+      canvas.width = videoRef.current.videoWidth * scaleFactor; 
+      canvas.height = videoRef.current.videoHeight * scaleFactor;
+      
       const ctx = canvas.getContext('2d');
       if (ctx) {
+        // Draw the current frame
         ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
         // Get base64 without the prefix
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
         return dataUrl.split(',')[1];
       }
     } catch (e) {
@@ -193,6 +222,16 @@ const App: React.FC = () => {
   };
 
   const handleSendMessage = async (text: string) => {
+    if (!apiKey) {
+      setChatMessages(prev => [...prev, {
+        id: generateId(),
+        role: 'model',
+        text: "Please configure your API Key in settings to use the assistant."
+      }]);
+      setIsSettingsOpen(true);
+      return;
+    }
+
     const userMsg: ChatMessage = {
       id: generateId(),
       role: 'user',
@@ -202,25 +241,29 @@ const App: React.FC = () => {
     setChatMessages(prev => [...prev, userMsg]);
     setIsChatLoading(true);
 
-    // Pause video automatically when asking a question (UX choice)
-    const wasPlaying = isPlaying;
+    // Pause video automatically when asking a question
     if (isPlaying) togglePlayPause();
 
     const frameBase64 = captureFrame();
     
-    // Optimistic UI update or wait? Wait is better for GenAI usually.
-    const responseText = await askAboutVideoFrame(text, frameBase64);
-
-    const aiMsg: ChatMessage = {
-      id: generateId(),
-      role: 'model',
-      text: responseText
-    };
-
-    setChatMessages(prev => [...prev, aiMsg]);
-    setIsChatLoading(false);
-    
-    // Optional: Resume playback? No, user usually wants to read.
+    try {
+      const responseText = await askAboutVideoFrame(apiKey, text, frameBase64);
+      
+      const aiMsg: ChatMessage = {
+        id: generateId(),
+        role: 'model',
+        text: responseText
+      };
+      setChatMessages(prev => [...prev, aiMsg]);
+    } catch (error) {
+       setChatMessages(prev => [...prev, {
+        id: generateId(),
+        role: 'model',
+        text: "I encountered an error. Please check your API key and connection."
+      }]);
+    } finally {
+      setIsChatLoading(false);
+    }
   };
 
   // --- Render ---
@@ -228,6 +271,24 @@ const App: React.FC = () => {
   if (!videoSrc) {
     return (
       <div className="min-h-screen bg-neutral-900 flex flex-col items-center justify-center text-white p-4">
+        <SettingsModal 
+          isOpen={isSettingsOpen} 
+          onClose={() => setIsSettingsOpen(false)} 
+          apiKey={apiKey} 
+          onSave={handleSaveApiKey} 
+        />
+        
+        {/* Settings button in top right for landing page */}
+        <div className="absolute top-4 right-4">
+            <button 
+              onClick={() => setIsSettingsOpen(true)}
+              className="p-2 text-gray-400 hover:text-white hover:bg-white/10 rounded-full transition-colors flex items-center gap-2 text-sm"
+            >
+              <Settings size={20} />
+              <span>Settings</span>
+            </button>
+        </div>
+
         <div className="max-w-md w-full text-center space-y-8">
           <div className="space-y-2">
             <h1 className="text-4xl font-bold tracking-tighter bg-gradient-to-r from-primary-400 to-purple-400 bg-clip-text text-transparent">EduStream AI</h1>
@@ -275,6 +336,13 @@ const App: React.FC = () => {
       onMouseMove={handleMouseMove}
       onMouseLeave={() => isPlaying && setShowControls(false)}
     >
+      <SettingsModal 
+        isOpen={isSettingsOpen} 
+        onClose={() => setIsSettingsOpen(false)} 
+        apiKey={apiKey} 
+        onSave={handleSaveApiKey} 
+      />
+
       {/* Video Element */}
       <video
         ref={videoRef}
@@ -286,7 +354,7 @@ const App: React.FC = () => {
         onEnded={() => setIsPlaying(false)}
       />
 
-      {/* Main Overlay Gradient (Top) for readability if needed */}
+      {/* Main Overlay Gradient (Top) for readability */}
       <div className={`absolute top-0 left-0 right-0 h-24 bg-gradient-to-b from-black/70 to-transparent pointer-events-none transition-opacity duration-300 ${showControls ? 'opacity-100' : 'opacity-0'}`} />
 
       {/* Header / Title Overlay */}
@@ -294,7 +362,7 @@ const App: React.FC = () => {
          <div className="flex items-center gap-3">
             <button 
               onClick={() => setIsSidebarOpen(!isSidebarOpen)} 
-              className="bg-white/10 hover:bg-white/20 backdrop-blur-md p-2.5 rounded-xl text-white transition-all hover:scale-105 active:scale-95"
+              className="bg-white/10 hover:bg-white/20 backdrop-blur-md p-2.5 rounded-xl text-white transition-all hover:scale-105 active:scale-95 shadow-lg border border-white/5"
             >
               <SidebarIcon size={20} />
             </button>
@@ -325,12 +393,12 @@ const App: React.FC = () => {
           onUpdateNote={setNote}
           events={events}
           currentTime={currentTime}
+          onOpenSettings={() => setIsSettingsOpen(true)}
         />
       </div>
 
       {/* Bottom Controls */}
       <div className={`absolute bottom-0 left-0 right-0 z-10 transition-transform duration-300 ${showControls ? 'translate-y-0' : 'translate-y-full'}`}>
-         {/* We wrap controls in a container to ensure they stay centered/max-width if needed, but for full video player full width is best */}
          <div className="w-full">
            <VideoControls
              isPlaying={isPlaying}
@@ -350,7 +418,7 @@ const App: React.FC = () => {
       </div>
       
       {/* Click Overlay (For play/pause) - only active when sidebar is closed so we don't click through sidebar */}
-      {!isSidebarOpen && (
+      {!isSidebarOpen && !isSettingsOpen && (
          <div className="absolute inset-0 z-0" onClick={togglePlayPause} />
       )}
     </div>

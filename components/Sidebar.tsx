@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, CheckSquare, Calendar as CalendarIcon, FileText, Send, Plus, Trash2, X, MoreVertical, ChevronLeft, ChevronRight } from 'lucide-react';
+import { MessageSquare, CheckSquare, Calendar as CalendarIcon, FileText, Send, Plus, Trash2, X, MoreVertical, ChevronLeft, ChevronRight, Settings } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
@@ -27,6 +27,7 @@ interface SidebarProps {
   events: CalendarEvent[];
   // Context
   currentTime: number;
+  onOpenSettings: () => void;
 }
 
 const Sidebar: React.FC<SidebarProps> = ({
@@ -44,7 +45,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   note,
   onUpdateNote,
   events,
-  currentTime
+  currentTime,
+  onOpenSettings
 }) => {
   const [inputMessage, setInputMessage] = useState('');
   const [newTodo, setNewTodo] = useState('');
@@ -148,9 +150,18 @@ const Sidebar: React.FC<SidebarProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between p-4 pb-2">
          <h2 className="text-xl font-medium text-md-on-surface pl-2">Assistant</h2>
-         <button onClick={onClose} className="p-2 text-md-on-surface-variant hover:bg-md-surface-container-highest rounded-full transition-colors">
-          <X size={24} />
-        </button>
+         <div className="flex gap-1">
+           <button 
+            onClick={onOpenSettings}
+            className="p-2 text-md-on-surface-variant hover:bg-md-surface-container-highest rounded-full transition-colors"
+            title="API Settings"
+           >
+             <Settings size={20} />
+           </button>
+           <button onClick={onClose} className="p-2 text-md-on-surface-variant hover:bg-md-surface-container-highest rounded-full transition-colors">
+            <X size={24} />
+          </button>
+         </div>
       </div>
 
       {/* Tabs */}
